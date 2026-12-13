@@ -106,6 +106,18 @@ class VolunteerAssignment extends Generic\BasicEntity {
   }
 
   /**
+   * Adds display-only columns where this build of CiviVolunteer supports it
+   * (CRM_Volunteer_BAO_Assignment::addDisplayData() is not in every release).
+   *
+   * @param array $rows
+   */
+  private static function addDisplayData(array &$rows) {
+    if (method_exists('CRM_Volunteer_BAO_Assignment', 'addDisplayData')) {
+      \CRM_Volunteer_BAO_Assignment::addDisplayData($rows);
+    }
+  }
+
+  /**
    * @param \Civi\Api4\Generic\BasicGetAction $getAction
    * @return array
    */
@@ -121,7 +133,7 @@ class VolunteerAssignment extends Generic\BasicEntity {
       }
     }
     $rows = \CRM_Volunteer_BAO_Assignment::retrieve($params);
-    \CRM_Volunteer_BAO_Assignment::addDisplayData($rows);
+    self::addDisplayData($rows);
     return array_values($rows);
   }
 
@@ -192,7 +204,7 @@ class VolunteerAssignment extends Generic\BasicEntity {
       throw new \CRM_Core_Exception('Unable to create volunteer assignment');
     }
     $rows = \CRM_Volunteer_BAO_Assignment::retrieve(['id' => $id]);
-    \CRM_Volunteer_BAO_Assignment::addDisplayData($rows);
+    self::addDisplayData($rows);
     $row = $rows[$id] ?? ['id' => (int) $id];
     if (empty($row['volunteer_need_id']) && !empty($item['volunteer_need_id'])) {
       $row['volunteer_need_id'] = (int) $item['volunteer_need_id'];

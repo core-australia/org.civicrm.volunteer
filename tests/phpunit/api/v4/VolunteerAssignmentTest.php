@@ -1,5 +1,9 @@
 <?php
 
+use Civi\Test\HeadlessInterface;
+use Civi\Test\HookInterface;
+use Civi\Test\TransactionalInterface;
+
 /**
  * Tests that the APIv4 VolunteerAssignment entity only forwards declared fields
  * to APIv3 Activity.create (which has no permission checks and supports
@@ -7,12 +11,24 @@
  *
  * @group headless
  */
-class api_v4_VolunteerAssignmentTest extends VolunteerTestAbstract {
+class api_v4_VolunteerAssignmentTest extends \PHPUnit\Framework\TestCase implements HeadlessInterface, HookInterface, TransactionalInterface {
 
   private $needId;
 
+  private $actingContactId;
+
+  public function setUpHeadless() {
+    return \Civi\Test::headless()->installMe(__DIR__)->apply();
+  }
+
   public function setUp(): void {
     parent::setUp();
+    $this->actingContactId = (int) civicrm_api3('Contact', 'create', [
+      'contact_type' => 'Individual',
+      'first_name' => 'Logged',
+      'last_name' => 'In',
+    ])['id'];
+    \CRM_Core_Session::singleton()->set('userID', $this->actingContactId);
     $project = civicrm_api4('VolunteerProject', 'create', [
       'checkPermissions' => FALSE,
       'values' => ['title' => 'Test project', 'entity_table' => 'civicrm_event', 'entity_id' => 1, 'is_active' => TRUE],
@@ -36,7 +52,7 @@ class api_v4_VolunteerAssignmentTest extends VolunteerTestAbstract {
       'checkPermissions' => FALSE,
       'values' => [
         'volunteer_need_id' => $this->needId,
-        'assignee_contact_id' => $this->getMockedContactId(),
+        'assignee_contact_id' => $this->actingContactId,
       ] + $extra,
     ])->first();
   }
@@ -70,14 +86,14 @@ class api_v4_VolunteerAssignmentTest extends VolunteerTestAbstract {
     $other = civicrm_api3('Contact', 'create', ['contact_type' => 'Individual', 'first_name' => 'Other'])['id'];
     $row = $this->create(['source_contact_id' => $other, 'activity_type_id' => 1]);
     $activity = civicrm_api3('Activity', 'getsingle', ['id' => $row['id'], 'return' => ['source_contact_id', 'activity_type_id']]);
-    $this->assertEquals($this->getMockedContactId(), $activity['source_contact_id']);
+    $this->assertEquals($this->actingContactId, $activity['source_contact_id']);
     $this->assertEquals(CRM_Volunteer_BAO_Assignment::getActivityTypeId(), $activity['activity_type_id']);
   }
 
   public function testCannotRewriteNonVolunteerActivity() {
     $activity = civicrm_api3('Activity', 'create', [
       'activity_type_id' => 'Meeting',
-      'source_contact_id' => $this->getMockedContactId(),
+      'source_contact_id' => $this->actingContactId,
       'subject' => 'unrelated',
     ]);
     try {
