@@ -126,21 +126,59 @@ class VolunteerAssignment extends Generic\BasicEntity {
   }
 
   /**
+   * Keys writeRecord() may hand on to createVolunteerActivity() (and from there
+   * to APIv3 Activity.create): the writable fields declared in getFields(), plus
+   * the contact_id alias. Everything else is dropped.
+   */
+  private const WRITABLE_KEYS = [
+    'id', 'volunteer_need_id', 'assignee_contact_id', 'contact_id', 'status_id',
+    'activity_date_time', 'subject', 'time_scheduled', 'time_completed',
+  ];
+
+  /**
    * @param array $item
    * @return array
+   * @throws \CRM_Core_Exception
    */
   public static function writeRecord($item) {
+    // createVolunteerActivity() passes its params to civicrm_api3('Activity',
+    // 'create'), which runs without permission checks and honours "api.*"
+    // chaining. So never forward caller-supplied keys that are not declared
+    // fields. Chaining and permission-override keys are rejected loudly; other
+    // undeclared keys (e.g. the existing row merged in by the update action)
+    // are dropped.
+    foreach (array_keys($item) as $key) {
+      if (stripos((string) $key, 'api.') === 0 || in_array(strtolower((string) $key), ['check_permissions', 'checkpermissions'], TRUE)) {
+        throw new \CRM_Core_Exception(sprintf('Unsupported key "%s" for VolunteerAssignment', $key));
+      }
+    }
+    $item = array_intersect_key($item, array_flip(self::WRITABLE_KEYS));
+
+    // An id must refer to an existing volunteer assignment, not any Activity.
+    if (!empty($item['id'])) {
+      $item['id'] = (int) $item['id'];
+      $typeId = \CRM_Core_DAO::singleValueQuery(
+        'SELECT activity_type_id FROM civicrm_activity WHERE id = %1',
+        [1 => [$item['id'], 'Positive']]
+      );
+      if ((int) $typeId !== (int) \CRM_Volunteer_BAO_Assignment::getActivityTypeId()) {
+        throw new \CRM_Core_Exception('Volunteer assignment not found');
+      }
+    }
+
     if (empty($item['assignee_contact_id']) && !empty($item['contact_id'])) {
       $item['assignee_contact_id'] = $item['contact_id'];
     }
-    if (isset($item['assignee_contact_id']) && !is_array($item['assignee_contact_id'])) {
-      $item['assignee_contact_id'] = [(int) $item['assignee_contact_id']];
+    unset($item['contact_id']);
+    if (isset($item['assignee_contact_id'])) {
+      $item['assignee_contact_id'] = array_map('intval', (array) $item['assignee_contact_id']);
     }
-    // Activity.create requires source_contact_id; CLI/MCP may have no session.
-    if (empty($item['source_contact_id'])) {
+    // Activity.create requires source_contact_id on create; CLI/MCP may have no
+    // session. Always derived here, never taken from the caller.
+    if (empty($item['id'])) {
       $assignees = $item['assignee_contact_id'] ?? [];
       $item['source_contact_id'] = (int) (\CRM_Core_Session::getLoggedInContactID()
-        ?: (is_array($assignees) ? reset($assignees) : $assignees)
+        ?: reset($assignees)
         ?: 0);
     }
     // Mirror APIv3 create default (Scheduled). Without this, Activity.create
