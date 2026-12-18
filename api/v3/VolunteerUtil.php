@@ -114,8 +114,8 @@ function civicrm_api3_volunteer_util_getperms($params) {
 
   foreach (CRM_Volunteer_Permission::getVolunteerPermissions() as $k => $v) {
     $results[] = array(
-      'description' => $v[1],
-      'label' => $v[0],
+      'description' => $v['description'] ?? '',
+      'label' => $v['label'] ?? $k,
       'name' => $k,
       'safe_name' => strtolower(str_replace(array(' ', '-'), '_', $k)),
     );
